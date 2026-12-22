@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<style>
+:root{--a:#7c5cff;--b:#22d3ee;--t:#eef0ff;--m:#9aa0c3}
+*{box-sizing:border-box;margin:0;padding:0;font-family:"Segoe UI",system-ui,sans-serif}
+html,body{height:100%;overflow:hidden;background:radial-gradient(1200px 700px at 20% 0%,#1b1650,#07071a 60%);color:var(--t);user-select:none}
+#bg{position:fixed;inset:0}
+main{position:relative;display:grid;grid-template-columns:1fr 400px;gap:20px;height:100%;padding:24px}
+.left{display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;min-width:0}
+h1{font-size:34px;letter-spacing:-1px;background:linear-gradient(90deg,#fff,var(--b));-webkit-background-clip:text;color:transparent}
+.sub{color:var(--m)}
+#hud{text-align:center;padding-bottom:18px}
+#pct{font-size:62px;font-weight:700;letter-spacing:-2px;text-shadow:0 0 30px var(--a)}
+#msg{color:var(--m);min-height:22px;overflow-wrap:anywhere}
+.panel{display:flex;flex-direction:column;gap:12px;min-height:0;padding:18px;border-radius:24px;background:rgba(20,20,48,.6);border:1px solid rgba(255,255,255,.1);backdrop-filter:blur(18px);box-shadow:0 30px 80px #0008;animation:in .8s cubic-bezier(.2,.9,.2,1) both}
+@keyframes in{from{opacity:0;transform:perspective(900px) rotateY(-25deg) translateX(60px)}}
+button{border:0;color:var(--t);cursor:pointer;font-size:14px}
+button:disabled{opacity:.4;cursor:default}
+#add{padding:18px;border-radius:16px;background:rgba(124,92,255,.14);border:1.5px dashed #7c5cff99;font-size:16px;transition:.25s}
+#add:not(:disabled):hover{background:rgba(124,92,255,.3);transform:translateY(-2px)}
+#list{flex:1;min-height:60px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.f{position:relative;padding:10px 34px 10px 12px;border-radius:12px;background:#ffffff0d;animation:pop .4s both}
+@keyframes pop{from{opacity:0;transform:perspective(600px) rotateX(-70deg)}}
+.f b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.f span{font-size:12px;color:var(--m)}.f span.ok{color:#5ff0b0}.f span.warn{color:#ffc266}
+.f i{position:absolute;right:12px;top:16px;font-style:normal;cursor:pointer;color:var(--m)}
+.f.on{outline:1px solid var(--b)}
+.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;perspective:600px}
+.m{padding:12px 4px;border-radius:14px;background:#ffffff0d;border:1px solid transparent;transition:transform .15s,background .25s}
+.m small{display:block;color:var(--m);font-size:11px;margin-top:3px}
+.m.sel{background:linear-gradient(135deg,#7c5cff66,#22d3ee33);border-color:var(--b)}
+label{display:flex;gap:10px;align-items:center;font-size:13px;cursor:pointer}
+label small{color:var(--m)}
+input{accent-color:var(--a);width:16px;height:16px}
+#go{padding:15px;border-radius:16px;font-size:17px;font-weight:600;background:linear-gradient(90deg,var(--a),var(--b),var(--a));background-size:200%;animation:flow 4s linear infinite;box-shadow:0 8px 30px #7c5cff66}
+@keyframes flow{to{background-position:200%}}
+#show{padding:10px;border-radius:12px;background:#ffffff14;display:none}
+</style></head><body>
+<canvas id="bg"></canvas>
+<main>
+ <section class="left">
+  <div><h1>Compacta</h1><div class="sub">Videos más livianos, sin pérdida visible</div></div>
+  <div id="hud"><div id="pct"></div><div id="msg">Preparando el motor de video…</div></div>
+ </section>
+ <aside class="panel">
+  <button id="add" disabled>＋ Elegir videos</button>
+  <div id="list"></div>
+  <div class="modes">
+   <button class="m" data-m="max">Máxima calidad<small>casi igual al original</small></button>
+   <button class="m sel" data-m="bal">Equilibrado<small>recomendado</small></button>
+   <button class="m" data-m="small">Mínimo peso<small>más lento</small></button>
+  </div>
+  <label><input type="checkbox" id="gpu"> Usar tarjeta gráfica <small>más rápido, pesa algo más</small></label>
+  <label><input type="checkbox" id="compat"> Máxima compatibilidad <small>H.264, pesa más</small></label>
+  <button id="go" disabled>Comprimir</button>
+  <button id="show">Ver el último resultado en su carpeta</button>
+ </aside>
+</main>
+<script>/*THREE*/</script>
+<script>
+const $=id=>document.getElementById(id);
+let files=[],mode='bal',busy=false,stopping=false,progress=0,ready=false,cur=null;
+const mb=b=>b>=1073741824?(b/1073741824).toFixed(2)+' GB':(b/1048576).toFixed(1)+' MB';
+const tm=s=>{s=Math.round(s);const h=s/3600|0,m=s%3600/60|0;return (h?h+':':'')+String(m).padStart(h?2:1,'0')+':'+String(s%60).padStart(2,'0')};
+function render(){
+  const l=$('list');l.textContent='';
+  files.forEach((f,i)=>{
+    const d=document.createElement('div');d.className='f'+(f===cur?' on':'');
+    const b=document.createElement('b');b.textContent=f.name;b.title=f.path;
+    const s=document.createElement('span');s.className=f.cls||'';s.textContent=f.note||`${mb(f.size)} · ${f.res} · ${tm(f.dur)}`;
+    d.append(b,s);
+    if(!busy){const x=document.createElement('i');x.textContent='✕';x.onclick=()=>{files.splice(i,1);render()};d.append(x)}
+    l.append(d);
+  });
+  $('go').disabled=!busy&&!files.some(f=>!f.done);
+  $('go').textContent=busy?'Cancelar':'Comprimir';
+  $('add').disabled=!ready||busy;
+  document.querySelectorAll('.m,#gpu,#compat').forEach(e=>e.disabled=busy);
+}
+function next(){
+  cur=stopping?null:files.find(f=>!f.done);
+  if(!cur){busy=false;progress=0;$('pct').textContent='';if(stopping)$('msg').textContent='Cancelado. El original no se modificó.';stopping=false;render();return}
+  busy=true;progress=0;$('pct').textContent='0%';$('msg').textContent='Analizando…';render();
+  start(cur.path,{mode,compat:$('compat').checked,gpu:$('gpu').checked});
+}
+window.onReady=()=>{ready=true;$('msg').textContent='Elige uno o varios videos para empezar';render()};
+window.onFile=f=>{const i=files.findIndex(x=>x.path===f.path);if(i<0)files.push(f);else if(!busy)files[i]=f;$('msg').textContent='Listo para comprimir';render()};
+window.onError=e=>{$('msg').textContent=e};
+window.onProgress=p=>{
+  progress=p.pct/100;$('pct').textContent=Math.floor(p.pct)+'%';
+  const left=p.speed>0?' · faltan '+tm(p.dur*(1-progress)/p.speed):'';
+  $('msg').textContent=p.engine+left;
+};
+window.onDone=d=>{
+  const f=cur,r=d.res;if(!f)return;
+  if(d.error){if(!stopping){f.done=true;f.cls='warn';f.note='Error: '+d.error;$('msg').textContent=d.error}}
+  else if(r.bigger){f.done=true;f.cls='warn';f.note='Ya estaba muy comprimido: se dejó igual';$('msg').textContent=f.note}
+  else{f.done=true;f.cls='ok';const p=Math.round(100-r.size*100/f.size);f.note=`${mb(f.size)} → ${mb(r.size)} (−${p}%)`;$('msg').textContent=`${f.name}: ahorraste ${mb(f.size-r.size)}`;$('show').style.display='block';burst=1}
+  next();
+};
+$('add').onclick=()=>pick();
+$('go').onclick=()=>{if(busy){stopping=true;stop()}else next()};
+$('show').onclick=()=>reveal();
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();$('msg').textContent='Usa “Elegir videos”, o arrástralos sobre el icono del .exe'});
+document.querySelectorAll('.m').forEach(b=>{
+  b.onclick=()=>{mode=b.dataset.m;document.querySelectorAll('.m').forEach(x=>x.classList.toggle('sel',x===b))};
+  b.onmousemove=e=>{const r=b.getBoundingClientRect();b.style.transform=`rotateX(${-((e.clientY-r.top)/r.height-.5)*22}deg) rotateY(${((e.clientX-r.left)/r.width-.5)*22}deg) scale(1.04)`};
+  b.onmouseleave=()=>b.style.transform='';
+});
+
+var burst=0;
+try{
+  const R=new THREE.WebGLRenderer({canvas:$('bg'),antialias:true,alpha:true});
+  const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(45,1,.1,100);C.position.z=13;
+  const core=new THREE.Group();S.add(core);
+  const cube=new THREE.Mesh(new THREE.BoxGeometry(2.3,2.3,2.3),new THREE.MeshStandardMaterial({color:0x6a4dff,metalness:.55,roughness:.25,transparent:true,opacity:.85}));
+  const edges=new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry),new THREE.LineBasicMaterial({color:0x8ff0ff}));
+  cube.add(edges);core.add(cube);
+  const shell=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(2.9,1)),new THREE.LineBasicMaterial({color:0x7c5cff,transparent:true,opacity:.3}));core.add(shell);
+  const rings=[3.4,3.9].map((r,i)=>{const m=new THREE.Mesh(new THREE.TorusGeometry(r,.015,8,160),new THREE.MeshBasicMaterial({color:i?0x7c5cff:0x22d3ee}));m.rotation.x=1.2+i*.5;core.add(m);return m});
+  const N=900,pos=new Float32Array(N*3),seed=[];
+  for(let i=0;i<N;i++)seed.push({r:3+Math.random()*7,a:Math.random()*6.283,y:(Math.random()-.5)*9,s:.3+Math.random()});
+  const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  const pts=new THREE.Points(pg,new THREE.PointsMaterial({color:0x9fdcff,size:.045,transparent:true,opacity:.8}));core.add(pts);
+  S.add(new THREE.AmbientLight(0xffffff,.9));
+  const l1=new THREE.PointLight(0x22d3ee,90);l1.position.set(5,4,5);S.add(l1);
+  const l2=new THREE.PointLight(0xff4dd2,60);l2.position.set(-5,-3,4);S.add(l2);
+  let mx=0,my=0;addEventListener('mousemove',e=>{mx=e.clientX/innerWidth-.5;my=e.clientY/innerHeight-.5});
+  const size=()=>{const w=innerWidth,h=innerHeight;R.setPixelRatio(Math.min(devicePixelRatio,1.5));R.setSize(w,h,false);C.aspect=w/h;C.setViewOffset(w,h,210,0,w,h);C.updateProjectionMatrix()};
+  addEventListener('resize',size);size();
+  let t=0,last=0;
+  (function loop(now=0){
+    requestAnimationFrame(loop);
+    // 30 fps and slower motion while encoding, to leave the machine to the encoder
+    if(busy&&now-last<33)return;
+    const dt=Math.min(.05,(now-last)/1000);last=now;t+=dt;burst=Math.max(0,burst-dt*.7);
+    cube.rotation.x+=dt*(busy?1.1:.35);cube.rotation.y+=dt*(busy?1.6:.5);
+    const sq=busy?1-progress*.45:1,beat=busy?Math.sin(t*7)*.07:Math.sin(t*1.5)*.02;
+    cube.scale.set(sq+beat+burst*.5,sq-beat+burst*.5,sq+beat+burst*.5);
+    shell.rotation.y-=dt*.2;shell.rotation.z+=dt*.1;shell.scale.setScalar((busy?1-progress*.3:1)+burst);
+    rings[0].rotation.y+=dt*.6;rings[1].rotation.y-=dt*.4;
+    seed.forEach((p,i)=>{
+      if(busy){p.r-=dt*p.s*2.2;if(p.r<1.2)p.r=9}else if(p.r<3)p.r+=dt*4;
+      p.a+=dt*p.s*.15;const k=p.r*(1+burst*.6);
+      pos[i*3]=Math.cos(p.a)*k;pos[i*3+1]=p.y*(busy?Math.min(1,p.r/6):1);pos[i*3+2]=Math.sin(p.a)*k-2;
+    });
+    pg.attributes.position.needsUpdate=true;
+    core.rotation.y+=(mx*.5-core.rotation.y)*.05;core.rotation.x+=(my*.3-core.rotation.x)*.05;
+    R.render(S,C);
+  })();
+}catch(e){console.log(e)}
+render();window.uiReady&&window.uiReady();
+</script></body></html>
